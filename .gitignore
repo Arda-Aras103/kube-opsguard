@@ -1,0 +1,6 @@
+/kube-opsguard
+/coverage.out
+/coverage.html
+.env*
+*.kubeconfig
+kubeconfig

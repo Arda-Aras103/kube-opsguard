@@ -1,0 +1,63 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: ttlpolicies.opsguard.io
+spec:
+  group: opsguard.io
+  scope: Namespaced
+  names:
+    plural: ttlpolicies
+    singular: ttlpolicy
+    kind: TTLPolicy
+    shortNames: [ttlp]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [ttl]
+              properties:
+                ttl:
+                  type: string
+                  pattern: "^([0-9]+(h|m|s|d))+$"
+                selector:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                action:
+                  type: string
+                  enum: [Report, ScaleToZero]
+                  default: Report
+                businessHours:
+                  type: object
+                  properties:
+                    window:
+                      type: string
+                      pattern: "^[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]$"
+                    timezone:
+                      type: string
+                      default: UTC
+                    weekdaysOnly:
+                      type: boolean
+                      default: true
+                activityProbe:
+                  type: object
+                  properties:
+                    prometheusUrl:
+                      type: string
+                    minRequestRate:
+                      type: number
+                      default: 0.01
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
