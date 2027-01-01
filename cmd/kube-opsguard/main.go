@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Arda-Aras103/kube-opsguard/internal/logparse"
 	"github.com/Arda-Aras103/kube-opsguard/internal/metrics"
 	"github.com/Arda-Aras103/kube-opsguard/internal/reconciler"
 	"k8s.io/client-go/kubernetes"
@@ -22,6 +24,7 @@ import (
 
 func main() {
 	kubeconfig := flag.String("kubeconfig", "", "path to kubeconfig (defaults to in-cluster, then ~/.kube/config)")
+	logFile := flag.String("log-file", "", "path to Loghub-style Kubernetes log file for offline analysis (use - for stdin)")
 	dryRun := flag.Bool("dry-run", true, "report actions without mutating resources")
 	interval := flag.Duration("interval", 30*time.Second, "reconcile interval")
 	metricsAddr := flag.String("metrics-addr", ":9090", "health and metrics listen address")
@@ -29,6 +32,16 @@ func main() {
 	once := flag.Bool("once", false, "reconcile once and exit")
 	jsonOutput := flag.Bool("json", false, "print reports as JSON")
 	flag.Parse()
+
+	if *logFile != "" {
+		report, err := runLogFile(*logFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		printReport(report, *jsonOutput)
+		return
+	}
+
 	cfg, err := config(*kubeconfig)
 	if err != nil {
 		log.Fatal(err)
@@ -69,26 +82,7 @@ func main() {
 		counters.Actions.Add(uint64(len(report.Actions)))
 		counters.DeferredBusinessHours.Add(uint64(len(report.DeferredBusinessHours)))
 		counters.DeferredActiveTraffic.Add(uint64(len(report.DeferredActiveTraffic)))
-		if *jsonOutput {
-			_ = json.NewEncoder(os.Stdout).Encode(report)
-		} else {
-			fmt.Printf("%s: %d findings, %d actions, %d protected skips, %d business-hours deferred, %d active-traffic deferred\n",
-				report.Timestamp.Format(time.RFC3339), len(report.Findings), len(report.Actions),
-				len(report.SkippedProtected), len(report.DeferredBusinessHours), len(report.DeferredActiveTraffic))
-			for _, f := range report.Findings {
-				ref := f.Kind + "/" + f.Name
-				if f.Namespace != "" {
-					ref = f.Kind + "/" + f.Namespace + "/" + f.Name
-				}
-				fmt.Printf("- [%s] %s: %s\n", f.Code, ref, f.Message)
-				if f.Evidence != "" {
-					fmt.Printf("    evidence: %s\n", f.Evidence)
-				}
-				for _, step := range f.NextSteps {
-					fmt.Printf("    next: %s\n", step)
-				}
-			}
-		}
+		printReport(report, *jsonOutput)
 	}
 	if *once {
 		run()
@@ -106,6 +100,51 @@ func main() {
 			return
 		case <-ticker.C:
 			run()
+		}
+	}
+}
+
+func runLogFile(path string) (reconciler.Report, error) {
+	var r io.Reader
+	if path == "-" {
+		r = os.Stdin
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return reconciler.Report{}, fmt.Errorf("open log file: %w", err)
+		}
+		defer f.Close()
+		r = f
+	}
+	findings, err := logparse.ParseK8sLogStream(r)
+	if err != nil {
+		return reconciler.Report{}, err
+	}
+	return reconciler.Report{
+		Timestamp: time.Now().UTC(),
+		Findings:  findings,
+	}, nil
+}
+
+func printReport(report reconciler.Report, jsonOutput bool) {
+	if jsonOutput {
+		_ = json.NewEncoder(os.Stdout).Encode(report)
+		return
+	}
+	fmt.Printf("%s: %d findings, %d actions, %d protected skips, %d business-hours deferred, %d active-traffic deferred\n",
+		report.Timestamp.Format(time.RFC3339), len(report.Findings), len(report.Actions),
+		len(report.SkippedProtected), len(report.DeferredBusinessHours), len(report.DeferredActiveTraffic))
+	for _, f := range report.Findings {
+		ref := f.Kind + "/" + f.Name
+		if f.Namespace != "" {
+			ref = f.Kind + "/" + f.Namespace + "/" + f.Name
+		}
+		fmt.Printf("- [%s] %s: %s\n", f.Code, ref, f.Message)
+		if f.Evidence != "" {
+			fmt.Printf("    evidence: %s\n", f.Evidence)
+		}
+		for _, step := range f.NextSteps {
+			fmt.Printf("    next: %s\n", step)
 		}
 	}
 }
