@@ -1,0 +1,6 @@
+2027-01-01T10:01:12Z kubelet node-01 E pod=payments/worker-7f8d9c4b6d-abc12 Container worker terminated with reason=OOMKilled exitCode=137
+2027-01-01T10:01:45Z kubelet node-01 W pod=payments/worker-7f8d9c4b6d-abc12 Back-off restarting failed container worker in pod: CrashLoopBackOff
+2027-01-01T10:02:18Z kubelet node-01 E pod=payments/worker-7f8d9c4b6d-abc12 Container worker terminated with reason=OOMKilled exitCode=137
+2027-01-01T10:03:04Z kubelet node-02 E pod=staging/api-gateway-5c9b8f-xyz99 Failed to pull image "ghcr.io/example/api:v9.9.9": ImagePullBackOff
+2027-01-01T10:04:22Z kubelet node-03 E pod=analytics/etl-cron-28910-qwe11 MountVolume.SetUp failed for volume "pvc-91a2" : FailedMount timeout
+2027-01-01T10:05:00Z kubelet node-01 I pod=default/nginx-healthy-12345 Container nginx started successfully
