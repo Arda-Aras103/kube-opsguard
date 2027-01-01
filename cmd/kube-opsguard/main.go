@@ -75,6 +75,19 @@ func main() {
 			fmt.Printf("%s: %d findings, %d actions, %d protected skips, %d business-hours deferred, %d active-traffic deferred\n",
 				report.Timestamp.Format(time.RFC3339), len(report.Findings), len(report.Actions),
 				len(report.SkippedProtected), len(report.DeferredBusinessHours), len(report.DeferredActiveTraffic))
+			for _, f := range report.Findings {
+				ref := f.Kind + "/" + f.Name
+				if f.Namespace != "" {
+					ref = f.Kind + "/" + f.Namespace + "/" + f.Name
+				}
+				fmt.Printf("- [%s] %s: %s\n", f.Code, ref, f.Message)
+				if f.Evidence != "" {
+					fmt.Printf("    evidence: %s\n", f.Evidence)
+				}
+				for _, step := range f.NextSteps {
+					fmt.Printf("    next: %s\n", step)
+				}
+			}
 		}
 	}
 	if *once {

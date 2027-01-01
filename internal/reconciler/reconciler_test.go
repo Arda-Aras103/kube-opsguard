@@ -29,6 +29,11 @@ func TestReconcileDryRun(t *testing.T) {
 	if len(report.Findings) < 5 {
 		t.Fatalf("findings=%d", len(report.Findings))
 	}
+	for _, f := range report.Findings {
+		if f.Evidence == "" || len(f.NextSteps) != 2 {
+			t.Fatalf("finding missing evidence/next steps: %+v", f)
+		}
+	}
 	if len(report.SkippedProtected) != 2 {
 		t.Fatalf("protected=%v", report.SkippedProtected)
 	}

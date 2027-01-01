@@ -12,7 +12,15 @@ import (
 	"github.com/Arda-Aras103/kube-opsguard/internal/policy"
 )
 
-type Finding struct{ Kind, Namespace, Name, Code, Message string }
+type Finding struct {
+	Kind      string   `json:"kind"`
+	Namespace string   `json:"namespace,omitempty"`
+	Name      string   `json:"name"`
+	Code      string   `json:"code"`
+	Message   string   `json:"message"`
+	Evidence  string   `json:"evidence,omitempty"`
+	NextSteps []string `json:"next_steps,omitempty"`
+}
 type Action struct{ Kind, Namespace, Name, Operation, Result string }
 type Report struct {
 	Findings              []Finding `json:"findings"`
@@ -48,12 +56,34 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		d := &deps.Items[i]
 		ttl, expired := expiredTTL(d.Labels, d.CreationTimestamp.Time, now)
 		if policy.MissingResources(d) {
-			report.Findings = append(report.Findings, Finding{"Deployment", d.Namespace, d.Name, "missing_resources", "CPU and memory requests and limits are required"})
+			report.Findings = append(report.Findings, Finding{
+				Kind:      "Deployment",
+				Namespace: d.Namespace,
+				Name:      d.Name,
+				Code:      "missing_resources",
+				Message:   "CPU and memory requests and limits are required",
+				Evidence:  fmt.Sprintf("Deployment/%s/%s has container(s) missing CPU/memory requests or limits", d.Namespace, d.Name),
+				NextSteps: []string{
+					fmt.Sprintf("kubectl -n %s describe deploy %s", d.Namespace, d.Name),
+					fmt.Sprintf("kubectl -n %s get deploy %s -o yaml | grep -A8 resources", d.Namespace, d.Name),
+				},
+			})
 		}
 		if !expired {
 			continue
 		}
-		report.Findings = append(report.Findings, Finding{"Deployment", d.Namespace, d.Name, "expired_ttl", "deployment TTL has expired"})
+		report.Findings = append(report.Findings, Finding{
+			Kind:      "Deployment",
+			Namespace: d.Namespace,
+			Name:      d.Name,
+			Code:      "expired_ttl",
+			Message:   "deployment TTL has expired",
+			Evidence:  fmt.Sprintf("Deployment/%s/%s created=%s ttl=%s exceeded at %s", d.Namespace, d.Name, d.CreationTimestamp.UTC().Format(time.RFC3339), ttl, now.Format(time.RFC3339)),
+			NextSteps: []string{
+				fmt.Sprintf("kubectl -n %s describe deploy %s", d.Namespace, d.Name),
+				fmt.Sprintf("kubectl -n %s logs deploy/%s --tail=50", d.Namespace, d.Name),
+			},
+		})
 		key := "Deployment/" + d.Namespace + "/" + d.Name
 		if protected(d.Namespace, d.Labels) {
 			report.SkippedProtected = append(report.SkippedProtected, key)
@@ -97,7 +127,18 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		if !expiredAt(n.Labels, n.CreationTimestamp.Time, now) {
 			continue
 		}
-		report.Findings = append(report.Findings, Finding{"Namespace", "", n.Name, "expired_ttl", "namespace TTL has expired"})
+		report.Findings = append(report.Findings, Finding{
+			Kind:    "Namespace",
+			Name:    n.Name,
+			Code:    "expired_ttl",
+			Message: "namespace TTL has expired",
+			Evidence: fmt.Sprintf("Namespace/%s created=%s ttl=%s exceeded at %s",
+				n.Name, n.CreationTimestamp.UTC().Format(time.RFC3339), n.Labels[policy.TTLLabel], now.Format(time.RFC3339)),
+			NextSteps: []string{
+				fmt.Sprintf("kubectl describe ns %s", n.Name),
+				fmt.Sprintf("kubectl get all -n %s", n.Name),
+			},
+		})
 		if protected(n.Name, n.Labels) {
 			report.SkippedProtected = append(report.SkippedProtected, "Namespace/"+n.Name)
 			continue
@@ -113,7 +154,19 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		if p.Status.Phase != corev1.ClaimPending || !expiredAt(p.Labels, p.CreationTimestamp.Time, now) {
 			continue
 		}
-		report.Findings = append(report.Findings, Finding{"PersistentVolumeClaim", p.Namespace, p.Name, "unbound_expired_ttl", "unbound PVC TTL has expired"})
+		report.Findings = append(report.Findings, Finding{
+			Kind:      "PersistentVolumeClaim",
+			Namespace: p.Namespace,
+			Name:      p.Name,
+			Code:      "unbound_expired_ttl",
+			Message:   "unbound PVC TTL has expired",
+			Evidence: fmt.Sprintf("PVC/%s/%s phase=Pending created=%s ttl=%s exceeded at %s",
+				p.Namespace, p.Name, p.CreationTimestamp.UTC().Format(time.RFC3339), p.Labels[policy.TTLLabel], now.Format(time.RFC3339)),
+			NextSteps: []string{
+				fmt.Sprintf("kubectl -n %s describe pvc %s", p.Namespace, p.Name),
+				fmt.Sprintf("kubectl -n %s get events --field-selector involvedObject.name=%s", p.Namespace, p.Name),
+			},
+		})
 		if protected(p.Namespace, p.Labels) {
 			report.SkippedProtected = append(report.SkippedProtected, "PersistentVolumeClaim/"+p.Namespace+"/"+p.Name)
 			continue
