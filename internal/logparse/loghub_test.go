@@ -41,3 +41,55 @@ func TestParseK8sLogStream_LoghubSample(t *testing.T) {
 		}
 	}
 }
+
+func TestParseK8sLogStream_MaliciousPodRef(t *testing.T) {
+	line := "2027-01-01T10:00:00Z kubelet node-01 E pod=--all-namespaces/-f Container crashed: OOMKilled\n"
+	findings, err := ParseK8sLogStream(strings.NewReader(line))
+	if err != nil {
+		t.Fatalf("ParseK8sLogStream error: %v", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(findings))
+	}
+	f := findings[0]
+	if f.Namespace != "default" || f.Name != "unknown" {
+		t.Fatalf("expected malicious pod ref to be rejected (default/unknown), got %s/%s", f.Namespace, f.Name)
+	}
+	for _, step := range f.NextSteps {
+		if !strings.Contains(step, " -- ") {
+			t.Errorf("expected -- separator before pod name in %q", step)
+		}
+		if strings.Contains(step, "--all-namespaces") || strings.Contains(step, "-f") {
+			t.Errorf("malicious flags leaked into next step: %q", step)
+		}
+	}
+}
+
+func TestParseK8sLogStream_TruncationAndRedaction(t *testing.T) {
+	padding := strings.Repeat("x", 220)
+	line := "2027-01-01T10:00:00Z kubelet E pod=team/api-1 OOMKilled Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret token=tok_live_999 password=mySuperSecret123 " + padding + "\n"
+	findings, err := ParseK8sLogStream(strings.NewReader(line))
+	if err != nil {
+		t.Fatalf("ParseK8sLogStream error: %v", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(findings))
+	}
+	ev := findings[0].Evidence
+	for _, secret := range []string{"eyJhbGciOiJIUzI1NiJ9.secret", "tok_live_999", "mySuperSecret123"} {
+		if strings.Contains(ev, secret) {
+			t.Errorf("secret %q leaked in evidence: %s", secret, ev)
+		}
+	}
+	if !strings.Contains(ev, "[REDACTED]") {
+		t.Errorf("expected [REDACTED] marker in evidence: %s", ev)
+	}
+	idx := strings.Index(ev, "sample: ")
+	if idx < 0 {
+		t.Fatalf("missing sample prefix in evidence: %s", ev)
+	}
+	sample := ev[idx+len("sample: "):]
+	if len([]rune(sample)) > 200 {
+		t.Errorf("expected sample <= 200 runes, got %d: %s", len([]rune(sample)), sample)
+	}
+}

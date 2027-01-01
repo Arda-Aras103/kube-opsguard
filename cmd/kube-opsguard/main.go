@@ -16,6 +16,7 @@ import (
 
 	"github.com/Arda-Aras103/kube-opsguard/internal/logparse"
 	"github.com/Arda-Aras103/kube-opsguard/internal/metrics"
+	"github.com/Arda-Aras103/kube-opsguard/internal/policy"
 	"github.com/Arda-Aras103/kube-opsguard/internal/reconciler"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -40,6 +41,10 @@ func main() {
 		}
 		printReport(report, *jsonOutput)
 		return
+	}
+
+	if err := validateBusinessHours(*businessHours); err != nil {
+		log.Fatalf("invalid --business-hours: %v", err)
 	}
 
 	cfg, err := config(*kubeconfig)
@@ -102,6 +107,14 @@ func main() {
 			run()
 		}
 	}
+}
+
+func validateBusinessHours(spec string) error {
+	if spec == "" {
+		return nil
+	}
+	_, err := policy.InBusinessHours(spec, time.Now().UTC())
+	return err
 }
 
 func runLogFile(path string) (reconciler.Report, error) {

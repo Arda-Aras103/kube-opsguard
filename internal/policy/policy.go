@@ -2,6 +2,8 @@ package policy
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,11 +22,12 @@ var protectedNamespaces = map[string]struct{}{"kube-system": {}, "kube-public": 
 func ParseTTL(s string) (time.Duration, error) {
 	s = strings.TrimSpace(s)
 	if strings.HasSuffix(s, "d") {
-		days, err := time.ParseDuration(strings.TrimSuffix(s, "d") + "h")
-		if err != nil {
-			return 0, fmt.Errorf("invalid TTL %q: %w", s, err)
+		rawDays := strings.TrimSuffix(s, "d")
+		days, err := strconv.ParseInt(rawDays, 10, 64)
+		if err != nil || days <= 0 || days > math.MaxInt64/int64(24*time.Hour) {
+			return 0, fmt.Errorf("invalid positive day TTL %q", s)
 		}
-		return days * 24, nil
+		return time.Duration(days) * 24 * time.Hour, nil
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d <= 0 {
@@ -105,6 +108,9 @@ func Production(labels map[string]string) bool {
 }
 
 func MissingResources(d *appsv1.Deployment) bool {
+	if d == nil {
+		return false
+	}
 	for _, c := range d.Spec.Template.Spec.Containers {
 		if c.Resources.Requests == nil || c.Resources.Limits == nil {
 			return true

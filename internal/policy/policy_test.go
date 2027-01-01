@@ -25,7 +25,7 @@ func TestParseTTL(t *testing.T) {
 			t.Fatalf("%s: %s", tc.s, d)
 		}
 	}
-	for _, s := range []string{"", "0h", "-1h", "bad", "1d2h"} {
+	for _, s := range []string{"", "0h", "-1h", "0d", "-5d", "bad", "1d2h"} {
 		if _, e := ParseTTL(s); e == nil {
 			t.Errorf("ParseTTL(%q) succeeded", s)
 		}
@@ -63,6 +63,9 @@ func TestProductionLabelCaseInsensitive(t *testing.T) {
 	}
 }
 func TestMissingResources(t *testing.T) {
+	if MissingResources(nil) {
+		t.Fatal("nil deployment should not report missing resources")
+	}
 	d := &appsv1.Deployment{}
 	d.Spec.Template.Spec.Containers = []corev1.Container{{Name: "x"}}
 	if !MissingResources(d) {

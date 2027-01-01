@@ -15,6 +15,9 @@ type Counters struct {
 }
 
 func Handler(c *Counters) http.Handler {
+	if c == nil {
+		c = &Counters{}
+	}
 	m := http.NewServeMux()
 	m.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

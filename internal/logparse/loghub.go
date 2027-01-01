@@ -16,9 +16,14 @@ type rule struct {
 	pattern *regexp.Regexp
 }
 
+// maxSampleRunes caps the log evidence sample length to prevent unbounded output.
+const maxSampleRunes = 200
+
 var (
-	podRefRe = regexp.MustCompile(`pod=([a-z0-9.-]+)/([a-z0-9.-]+)`)
-	rules    = []rule{
+	podRefRe       = regexp.MustCompile(`(?:^|\s)pod=([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?:\s|$|[,;:\)\]"'])`)
+	bearerSecretRe = regexp.MustCompile(`(?i)\bBearer\s+\S+`)
+	kvSecretRe     = regexp.MustCompile(`(?i)\b(token|password|passwd|secret|api[_-]?key)\s*([=:])\s*\S+`)
+	rules          = []rule{
 		{
 			code:    "oom_killed",
 			message: "container terminated due to OOMKilled (memory limit exceeded)",
@@ -91,8 +96,8 @@ func ParseK8sLogStream(r io.Reader) ([]reconciler.Finding, error) {
 						Code:      rl.code,
 						Message:   rl.message,
 						NextSteps: []string{
-							fmt.Sprintf("kubectl -n %s describe pod %s", ns, pod),
-							fmt.Sprintf("kubectl -n %s logs %s --previous --tail=50", ns, pod),
+							fmt.Sprintf("kubectl -n %s describe pod -- %s", ns, pod),
+							fmt.Sprintf("kubectl -n %s logs --previous --tail=50 -- %s", ns, pod),
 						},
 					},
 				}
@@ -106,8 +111,18 @@ func ParseK8sLogStream(r io.Reader) ([]reconciler.Finding, error) {
 	findings := make([]reconciler.Finding, 0, len(order))
 	for _, k := range order {
 		ent := seen[k]
-		ent.finding.Evidence = fmt.Sprintf("matched %dx in log stream; sample: %s", ent.count, ent.sample)
+		ent.finding.Evidence = fmt.Sprintf("matched %dx in log stream; sample: %s", ent.count, sanitizeSample(ent.sample))
 		findings = append(findings, ent.finding)
 	}
 	return findings, nil
+}
+
+func sanitizeSample(s string) string {
+	s = bearerSecretRe.ReplaceAllString(s, "Bearer [REDACTED]")
+	s = kvSecretRe.ReplaceAllString(s, "${1}${2}[REDACTED]")
+	runes := []rune(s)
+	if len(runes) > maxSampleRunes {
+		return string(runes[:maxSampleRunes-3]) + "..."
+	}
+	return s
 }

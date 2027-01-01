@@ -18,3 +18,15 @@ func TestRunLogFile(t *testing.T) {
 		t.Fatal("expected non-zero report timestamp")
 	}
 }
+
+func TestValidateBusinessHours(t *testing.T) {
+	if err := validateBusinessHours(""); err != nil {
+		t.Fatalf("empty spec should be valid: %v", err)
+	}
+	if err := validateBusinessHours("09:00-18:00@Europe/Istanbul"); err != nil {
+		t.Fatalf("valid spec rejected: %v", err)
+	}
+	if err := validateBusinessHours("bad-window"); err == nil {
+		t.Fatal("expected error for invalid business-hours spec")
+	}
+}

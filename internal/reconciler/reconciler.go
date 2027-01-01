@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -48,6 +49,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		report.Timestamp = r.Now().UTC()
 	}
 	now := report.Timestamp
+	var errs []error
 	deps, err := r.Client.AppsV1().Deployments(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return report, fmt.Errorf("list deployments: %w", err)
@@ -89,17 +91,54 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 			report.SkippedProtected = append(report.SkippedProtected, key)
 			continue
 		}
+		if d.Spec.Replicas != nil && *d.Spec.Replicas == 0 {
+			continue
+		}
 		bhSpec := r.DefaultBusinessHours
 		if ann := d.Annotations[policy.BusinessHoursAnnotation]; ann != "" {
 			bhSpec = ann
 		}
-		if shielded, bhErr := policy.InBusinessHours(bhSpec, now); bhErr == nil && shielded {
+		shielded, bhErr := policy.InBusinessHours(bhSpec, now)
+		if bhErr != nil {
+			report.Findings = append(report.Findings, Finding{
+				Kind:      "Deployment",
+				Namespace: d.Namespace,
+				Name:      d.Name,
+				Code:      "invalid_business_hours",
+				Message:   "invalid business-hours specification; skipping scale-down (fail-closed)",
+				Evidence:  fmt.Sprintf("Deployment/%s/%s business-hours=%q error=%v", d.Namespace, d.Name, bhSpec, bhErr),
+				NextSteps: []string{
+					fmt.Sprintf("kubectl -n %s describe deploy %s", d.Namespace, d.Name),
+					fmt.Sprintf("kubectl -n %s annotate deploy %s %s=09:00-18:00@UTC --overwrite", d.Namespace, d.Name, policy.BusinessHoursAnnotation),
+				},
+			})
+			errs = append(errs, fmt.Errorf("business hours for deployment %s/%s: %w", d.Namespace, d.Name, bhErr))
+			continue
+		}
+		if shielded {
 			report.DeferredBusinessHours = append(report.DeferredBusinessHours, key)
 			continue
 		}
 		active := policy.RecentlyActive(d.Annotations, ttl, now)
 		if !active && r.ActivityChecker != nil {
-			if live, chkErr := r.ActivityChecker(ctx, d.Namespace, d.Name); chkErr == nil && live {
+			live, chkErr := r.ActivityChecker(ctx, d.Namespace, d.Name)
+			if chkErr != nil {
+				report.Findings = append(report.Findings, Finding{
+					Kind:      "Deployment",
+					Namespace: d.Namespace,
+					Name:      d.Name,
+					Code:      "activity_check_failed",
+					Message:   "activity check failed; skipping scale-down (fail-closed)",
+					Evidence:  fmt.Sprintf("Deployment/%s/%s activity check error=%v", d.Namespace, d.Name, chkErr),
+					NextSteps: []string{
+						fmt.Sprintf("kubectl -n %s describe deploy %s", d.Namespace, d.Name),
+						fmt.Sprintf("kubectl -n %s logs deploy/%s --tail=50", d.Namespace, d.Name),
+					},
+				})
+				errs = append(errs, fmt.Errorf("activity check for deployment %s/%s: %w", d.Namespace, d.Name, chkErr))
+				continue
+			}
+			if live {
 				active = true
 			}
 		}
@@ -114,7 +153,8 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		zero := int32(0)
 		d.Spec.Replicas = &zero
 		if _, err = r.Client.AppsV1().Deployments(d.Namespace).Update(ctx, d, metav1.UpdateOptions{}); err != nil {
-			return report, fmt.Errorf("scale deployment %s/%s: %w", d.Namespace, d.Name, err)
+			errs = append(errs, fmt.Errorf("scale deployment %s/%s: %w", d.Namespace, d.Name, err))
+			continue
 		}
 		report.Actions = append(report.Actions, Action{"Deployment", d.Namespace, d.Name, "scale-to-zero", "applied"})
 	}
@@ -173,7 +213,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Report, error) {
 		}
 		report.Actions = append(report.Actions, Action{"PersistentVolumeClaim", p.Namespace, p.Name, "flag-expired", "observed"})
 	}
-	return report, nil
+	return report, errors.Join(errs...)
 }
 
 func expiredTTL(labels map[string]string, created, now time.Time) (time.Duration, bool) {

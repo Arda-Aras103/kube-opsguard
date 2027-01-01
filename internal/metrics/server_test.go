@@ -26,3 +26,12 @@ func TestMetricsExposeCounters(t *testing.T) {
 		}
 	}
 }
+
+func TestHandlerNilCounters(t *testing.T) {
+	h := Handler(nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "kube_opsguard_reconcile_runs_total 0") {
+		t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
+	}
+}
