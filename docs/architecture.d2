@@ -1,0 +1,94 @@
+# kube-opsguard Architecture (SSOT)
+# Render: d2 docs/architecture.d2 docs/architecture.svg --theme=200 --pad=24
+
+direction: right
+
+vars: {
+  d2-config: {
+    layout-engine: dagre
+    theme: 200
+  }
+}
+
+style: {
+  fill: "#1a1b26"
+}
+
+classes: {
+  node: {
+    style: {
+      fill: "#24283b"
+      stroke: "#7aa2f7"
+      stroke-width: 2
+      font-color: "#c0caf5"
+      border-radius: 8
+    }
+  }
+  guard: {
+    style: {
+      fill: "#24283b"
+      stroke: "#e0af68"
+      stroke-width: 2
+      font-color: "#f5e0dc"
+      border-radius: 8
+    }
+  }
+  accent: {
+    style: {
+      fill: "#24283b"
+      stroke: "#bb9af7"
+      stroke-width: 2
+      font-color: "#d5dcfc"
+      border-radius: 8
+    }
+  }
+  safe: {
+    style: {
+      fill: "#1f2335"
+      stroke: "#9ece6a"
+      stroke-width: 2
+      font-color: "#c0caf5"
+      border-radius: 8
+    }
+  }
+  group: {
+    style: {
+      fill: "#16161e"
+      stroke: "#414868"
+      stroke-dash: 4
+      font-color: "#a9b1d6"
+      border-radius: 10
+    }
+  }
+  edge: {
+    style: {
+      stroke: "#7dcfff"
+      stroke-width: 2
+      font-color: "#a9b1d6"
+    }
+  }
+}
+
+k8s: Kubernetes API\n(Deployments, Namespaces, PVCs) { class: accent }
+
+controller: kube-opsguard Controller {
+  class: group
+  client: client-go Informer\n& Scanner { class: node }
+  policy: Guardrail Policy Engine\n• Protected NS + env=prod block\n• Business-Hours shield (IANA TZ)\n• ActivityChecker / last-active { class: guard }
+  reconciler: Reconciler\n(dry-run=true default) { class: node }
+  obs: /healthz & /metrics\n(Prometheus) { class: safe }
+
+  client -> policy: Evaluate TTL\n& budgets { class: edge }
+  policy -> reconciler: Allowed / Deferred { class: edge }
+  obs -> reconciler: Probes { class: edge }
+}
+
+outputs: Actions & Audit {
+  class: group
+  report: JSON / Log Findings\n(Expired NS, Pending PVCs,\nMissing CPU/Mem Limits) { class: safe }
+  scale: Scale Deployment -> 0\n(Opt-in --dry-run=false only) { class: guard }
+}
+
+k8s -> controller.client: Watch & List { class: edge }
+controller.reconciler -> outputs.report: Always report { class: edge }
+controller.reconciler -> outputs.scale: Non-prod & inactive\noutside work hours { class: edge }

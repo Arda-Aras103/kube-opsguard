@@ -16,3 +16,6 @@ validate-k8s:
 sec-scan:
     zizmor .github/workflows/ci.yml
     trivy config deploy/k8s
+
+diagram:
+    d2 docs/architecture.d2 docs/architecture.svg --theme=200 --pad=24

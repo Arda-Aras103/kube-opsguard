@@ -2,15 +2,11 @@
 
 A small Kubernetes FinOps and TTL guardrail controller. It reports expired resources and missing workload resource budgets, and can scale expired non-production Deployments to zero after an operator explicitly disables dry run.
 
-```mermaid
-flowchart LR
-  API[Kubernetes API] --> Client[client-go]
-  Client --> Policy[TTL and safety policy]
-  Policy --> Reconciler[Reconciler]
-  Reconciler --> Report[Findings and actions]
-  Reconciler -->|opt-in only| Mutate[Scale Deployment to zero]
-  Metrics[/healthz and /metrics/] --> Reconciler
-```
+## Architecture
+
+![kube-opsguard architecture](docs/architecture.svg)
+
+> Source: [docs/architecture.d2](docs/architecture.d2) — rebuild with `just diagram`.
 
 ## Safety
 
